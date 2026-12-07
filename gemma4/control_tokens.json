@@ -1,5 +1,6 @@
 {
     "template_type": "gemma4",
+    "model_types": ["gemma4", "gemma4_text", "embedding_gemma2", "embedding_gemma2_text"],
     "begin_of_text": "<bos>",
     "end_of_message": "<turn|>\n",
     "end_of_sequence": "<turn|>\n",
