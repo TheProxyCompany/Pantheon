@@ -1,0 +1,86 @@
+{%- set messages = messages | default(interactions) -%}
+{%- set thinking = enable_thinking | default(reasoning | default(true)) -%}
+{%- set labels = {'system':'System', 'developer':'System', 'user':'User', 'tool':'CodeExecutor', 'function':'CodeExecutor'} -%}
+{%- macro generation_prompt(thinking) -%}
+    {{- 'Assistant<ctrl0><ctrl1>' ~ ('' if thinking else '<ctrl2>') -}}
+{%- endmacro -%}
+{%- macro text(content) -%}
+    {%- if content is string -%}{{- content -}}
+    {%- elif content -%}
+        {%- for part in content -%}
+            {%- if part is string -%}{{- part -}}
+            {%- elif part.type == 'text' -%}{{- part.text -}}
+            {%- else -%}{{- raise_exception('Ergo requires text content') -}}
+            {%- endif -%}
+        {%- endfor -%}
+    {%- endif -%}
+{%- endmacro -%}
+{%- macro definitions(tools) -%}
+    {{- '\nThe tool definition is:\n\n```json\n[' -}}
+    {%- for tool in tools -%}
+        {%- set fn = tool.function | default(tool) -%}
+        {%- set params = fn.parameters if fn.parameters is defined and fn.parameters is not none else {} -%}
+        {%- if params is not mapping -%}{{- raise_exception('Tool parameters must be an object') -}}{%- endif -%}
+        {{- (',' if not loop.first else '') ~ '{"type":"function","function":{"name":' ~ (fn.name | tojson) ~ ',"description":' ~ ((fn.description or '') | tojson) ~ ',"parameters":{' -}}
+        {%- if 'type' not in params -%}
+            {{- '"type":"object"' ~ (',"properties":{}' if 'properties' not in params else '') -}}
+        {%- endif -%}
+        {%- for key, value in params.items() -%}
+            {{- (',' if not loop.first or 'type' not in params else '') ~ (key | tojson) ~ ':' ~ (value | tojson(separators=[',', ':'])) -}}
+            {%- if key == 'type' and 'properties' not in params -%}{{- ',"properties":{}' -}}{%- endif -%}
+        {%- endfor -%}
+        {{- '}}}' -}}
+    {%- endfor -%}
+    {{- ']\n```' -}}
+{%- endmacro -%}
+{%- set state = namespace(started=false, tools=tools, skip_until=0) -%}
+{%- macro turn(message, final=false) -%}
+    {{- '\n' if state.started else '' -}}
+    {%- set state.started = true -%}
+    {%- if message.role in ['agent','assistant'] -%}
+        {%- if message.generated is defined -%}
+            {{- generation_prompt(message.generated_thinking) ~ message.generated -}}
+        {%- else -%}
+            {%- set reason = message.reasoning_content or message.reasoning or (message.thinking if message.thinking is string else '') -%}
+            {{- generation_prompt(true) ~ text(reason) ~ '<ctrl2>' ~ text(message.content) -}}
+            {%- for call in message.tool_calls or [] -%}
+                {%- set fn = call.function | default(call) -%}
+                {%- set args = fn.arguments or {} -%}
+                {{- '<ctrl3>{"name":' ~ (fn.name | tojson) ~ ',"arguments":' ~ (args if args is string else args | tojson(separators=[',', ':'])) ~ '}<ctrl4>' -}}
+            {%- endfor -%}
+        {%- endif -%}
+    {%- else -%}
+        {%- if message.role not in labels -%}{{- raise_exception('Unsupported Ergo role: ' ~ message.role) -}}{%- endif -%}
+        {{- labels[message.role] ~ '<ctrl0>' ~ text(message.content) -}}
+        {%- if labels[message.role] == 'System' and state.tools -%}
+            {{- definitions(state.tools) -}}
+            {%- set state.tools = none -%}
+        {%- endif -%}
+    {%- endif -%}
+    {%- if not (final and continue_final_message | default(false)) -%}{{- '<ctrl100>' -}}{%- endif -%}
+{%- endmacro -%}
+{%- if not (messages | selectattr('role','in',['system','developer']) | list) -%}
+    {{- turn({'role':'system', 'content':'You are Ergo, a model built by Amazon. You are a helpful agent that is good at everything. Do not present yourself as a real human being; act as a helpful assistant.'}) -}}
+{%- endif -%}
+{%- for message in messages -%}
+    {%- if loop.index0 >= state.skip_until -%}
+        {{- turn(message, loop.last) -}}
+        {%- if message.role in ['assistant','agent'] and message.tool_calls -%}
+            {%- set start = loop.index -%}
+            {%- set state.skip_until = start -%}
+            {%- for result in messages[start:] -%}
+                {%- if state.skip_until == start + loop.index0 and result.role in ['tool','function'] -%}
+                    {%- set state.skip_until = state.skip_until + 1 -%}
+                {%- endif -%}
+            {%- endfor -%}
+            {%- set results = messages[start:state.skip_until] -%}
+            {%- set ids = message.tool_calls | selectattr('id','defined') | map(attribute='id') | unique | list -%}
+            {%- for id in ids -%}
+                {%- for result in results if result.tool_call_id == id -%}{{- turn(result) -}}{%- endfor -%}
+            {%- endfor -%}
+            {%- for result in results if result.tool_call_id not in ids -%}{{- turn(result) -}}{%- endfor -%}
+        {%- endif -%}
+    {%- endif -%}
+{%- endfor -%}
+{%- if add_generation_prompt -%}{{- '\n' ~ generation_prompt(thinking) -}}{%- endif -%}
+{{- prefill or '' -}}
