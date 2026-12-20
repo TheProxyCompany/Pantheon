@@ -1,0 +1,11 @@
+modalities: [text]
+context_length: 1048576
+features: [thinking, tool_use, streaming]
+thinking:
+  native: true
+  tokens: {start: "<ctrl1>", end: "<ctrl2>"}
+tool_calling:
+  native: true
+  formats:
+    - name: json
+      tokens: {start: "<ctrl3>", end: "<ctrl4>"}

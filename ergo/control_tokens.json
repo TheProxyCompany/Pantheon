@@ -1,0 +1,13 @@
+{
+    "template_type": "ergo",
+    "model_types": ["ergo"],
+    "begin_of_text": "<bos>",
+    "end_of_message": "<ctrl100>",
+    "end_of_sequence": "<ctrl100>",
+    "roles": {
+        "system": {"role_name": "System", "role_start_tag": "", "role_end_tag": "<ctrl0>"},
+        "user": {"role_name": "User", "role_start_tag": "", "role_end_tag": "<ctrl0>"},
+        "agent": {"role_name": "Assistant", "role_start_tag": "", "role_end_tag": "<ctrl0>"},
+        "tool": {"role_name": "CodeExecutor", "role_start_tag": "", "role_end_tag": "<ctrl0>"}
+    }
+}
