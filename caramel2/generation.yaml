@@ -1,0 +1,7 @@
+tokens:
+  bos_token_id: 1
+  eos_token_ids: [2]
+  audio_start_id: 101
+  pause_token_ids: {"<p:200>": 73442, "<p:500>": 73443, "<p:900>": 73444}
+default:
+  max_new_tokens: 4096
