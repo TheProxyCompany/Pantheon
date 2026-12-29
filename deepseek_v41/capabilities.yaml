@@ -1,0 +1,17 @@
+modalities:
+  - text
+
+features:
+  - thinking
+  - streaming
+
+context_length: 1048576
+
+thinking:
+  native: true
+  tokens:
+    start: "<think>"
+    end: "</think>"
+
+tool_calling:
+  native: false

@@ -1,0 +1,146 @@
+{%- set messages = messages if messages is defined else interactions -%}
+{%- set DSML = "｜DSML｜" -%}
+{%- if enable_thinking is not defined -%}
+    {%- if thinking is defined and thinking is not none -%}
+        {%- set enable_thinking = thinking -%}
+    {%- elif reasoning is defined and reasoning is not none -%}
+        {%- set enable_thinking = reasoning -%}
+    {%- elif reasoning_effort is defined and reasoning_effort == "none" -%}
+        {%- set enable_thinking = false -%}
+    {%- else -%}
+        {%- set enable_thinking = true -%}
+    {%- endif -%}
+{%- endif -%}
+{%- set thinking_enabled = enable_thinking is true -%}
+{%- if reasoning_effort is not defined or reasoning_effort is none -%}
+    {%- set reasoning_effort = "high" -%}
+{%- endif -%}
+{%- if reasoning_effort == "low" or reasoning_effort == "minimal" -%}
+    {%- set budget = 50 -%}
+{%- elif reasoning_effort == "max" -%}
+    {%- set budget = 100 -%}
+{%- elif reasoning_effort is integer and reasoning_effort >= 1 and reasoning_effort <= 100 -%}
+    {%- set budget = reasoning_effort -%}
+{%- else -%}
+    {%- set budget = 75 -%}
+{%- endif -%}
+{%- if drop_thinking is not defined -%}
+    {%- set drop_thinking = true -%}
+{%- endif -%}
+{%- if add_generation_prompt is not defined -%}
+    {%- set add_generation_prompt = false -%}
+{%- endif -%}
+{%- macro render_content(content) -%}
+    {%- if content is string -%}
+        {{- content -}}
+    {%- elif content is iterable and content is not mapping -%}
+        {%- set parts = namespace(list=[]) -%}
+        {%- for item in content -%}
+            {%- if item is mapping and item.text is defined and item.text is not none -%}
+                {%- set parts.list = parts.list + [item.text] -%}
+            {%- elif item is mapping and item.type in ["image", "image_url"] -%}
+                {%- set parts.list = parts.list + ["<｜deepseek_image｜>"] -%}
+            {%- endif -%}
+        {%- endfor -%}
+        {{- parts.list | join("\n\n") -}}
+    {%- else -%}
+        {{- "" -}}
+    {%- endif -%}
+{%- endmacro -%}
+{%- macro render_tools_block(tool_list) -%}
+    {{- "## Tools\n\nYou have access to a set of tools to help answer the user's question. You can invoke tools by writing a \"<｜DSML｜ calls>\" block like the following:\n\n<｜DSML｜ calls>\n<｜DSML｜ invoke name=\"$TOOL_NAME\">\n<｜DSML｜ parameter name=\"$PARAMETER_NAME\" string=\"true|false\">$PARAMETER_VALUE</｜DSML｜ parameter>\n...\n</｜DSML｜ invoke>\n<｜DSML｜ invoke name=\"$TOOL_NAME2\">\n...\n</｜DSML｜ invoke>\n</｜DSML｜ calls>\n\nString parameters should be specified as is and set `string=\"true\"`. For all other types (numbers, booleans, arrays, objects), pass the value in JSON format and set `string=\"false\"`.\n\nIf thinking_mode is enabled (triggered by <think>), you MUST output your complete reasoning inside <think>...</think> BEFORE any tool calls or final response.\n\nOtherwise, output directly after </think> with tool calls or final response.\n\n### Available Tool Schemas\n\n" -}}
+    {%- for tool in tool_list -%}
+        {%- set fn = tool.function if tool.function is defined else tool -%}
+        {{- fn | tojson -}}
+        {%- if not loop.last -%}{{- "\n" -}}{%- endif -%}
+    {%- endfor -%}
+    {{- "\n\nYou MUST strictly follow the above defined tool name and parameter schemas to invoke tool calls.\n" -}}
+{%- endmacro -%}
+{%- set scan = namespace(last_user=-1, has_tools=false) -%}
+{%- if tools is defined and tools and tools is iterable and tools is not mapping -%}
+    {%- set scan.has_tools = true -%}
+{%- endif -%}
+{%- for msg in messages -%}
+    {%- set r = "assistant" if msg.role == "agent" else msg.role -%}
+    {%- if r == "user" or (r == "system" and loop.index0 > 0) -%}
+        {%- set scan.last_user = loop.index0 -%}
+    {%- endif -%}
+{%- endfor -%}
+{%- set effective_drop = drop_thinking and not scan.has_tools -%}
+{{- "<｜begin▁of▁sentence｜>" -}}
+{%- set has_leading_system = messages and messages[0].role == "system" -%}
+{%- if thinking_enabled or has_leading_system or scan.has_tools -%}
+    {{- "<｜System｜>" -}}
+{%- endif -%}
+{%- if thinking_enabled -%}
+    {{- "Reasoning Effort: " ~ budget ~ " (range 1-100, the higher the value, the more thorough the reasoning)\n\n" -}}
+{%- endif -%}
+{%- if has_leading_system -%}
+    {{- render_content(messages[0].content) -}}
+{%- endif -%}
+{%- if scan.has_tools -%}
+    {{- "\n\n" ~ render_tools_block(tools) -}}
+{%- endif -%}
+{%- for msg in messages -%}
+    {%- set idx = loop.index0 -%}
+    {%- set role = "assistant" if msg.role == "agent" else msg.role -%}
+    {%- set content = render_content(msg.content) -%}
+    {%- if role == "system" -%}
+        {%- if idx > 0 -%}
+            {{- "<｜System｜>" ~ content -}}
+        {%- endif -%}
+    {%- elif role == "user" -%}
+        {%- if not (loop.previtem is defined and loop.previtem and loop.previtem.role in ["user", "tool"]) -%}
+            {{- "<｜User｜>" -}}
+        {%- else -%}
+            {{- "\n\n" -}}
+        {%- endif -%}
+        {{- content -}}
+    {%- elif role == "tool" -%}
+        {%- if not (loop.previtem is defined and loop.previtem and loop.previtem.role in ["user", "tool"]) -%}
+            {{- "<｜User｜>" -}}
+        {%- else -%}
+            {{- "\n\n" -}}
+        {%- endif -%}
+        {{- "<tool_result>" ~ content ~ "</tool_result>" -}}
+    {%- elif role == "assistant" -%}
+        {%- set use_think = thinking_enabled and (not effective_drop or idx > scan.last_user) -%}
+        {{- "<｜Assistant｜>" ~ ("<think>" if use_think else "</think>") -}}
+        {%- if msg.generated is defined -%}
+            {{- msg.generated -}}
+        {%- else -%}
+            {%- set rc = "" -%}
+            {%- if msg.reasoning_content is defined and msg.reasoning_content is string -%}
+                {%- set rc = msg.reasoning_content -%}
+            {%- elif msg.reasoning is defined and msg.reasoning is string -%}
+                {%- set rc = msg.reasoning -%}
+            {%- elif msg.thinking is defined and msg.thinking is string -%}
+                {%- set rc = msg.thinking -%}
+            {%- endif -%}
+            {%- if use_think -%}
+                {{- rc ~ "</think>" -}}
+            {%- endif -%}
+            {{- content -}}
+            {%- if msg.tool_calls is defined and msg.tool_calls and msg.tool_calls is iterable and msg.tool_calls is not mapping -%}
+                {{- "\n\n<" ~ DSML ~ " calls>\n" -}}
+                {%- for tc in msg.tool_calls -%}
+                    {%- set fn = tc.function if tc.function is defined else tc -%}
+                    {{- "<" ~ DSML ~ " invoke name=\"" ~ fn.name ~ "\">\n" -}}
+                    {%- if fn.arguments is defined and fn.arguments is mapping -%}
+                        {%- for k, v in fn.arguments | items -%}
+                            {{- "<" ~ DSML ~ " parameter name=\"" ~ k ~ "\" string=\"" ~ ("true" if v is string else "false") ~ "\">" ~ (v if v is string else (v | tojson)) ~ "</" ~ DSML ~ " parameter>\n" -}}
+                        {%- endfor -%}
+                    {%- endif -%}
+                    {{- "</" ~ DSML ~ " invoke>\n" -}}
+                {%- endfor -%}
+                {{- "</" ~ DSML ~ " calls>" -}}
+            {%- endif -%}
+        {%- endif -%}
+        {{- "<｜end▁of▁sentence｜>" -}}
+    {%- else -%}
+        {{- raise_exception("Unknown role: " ~ role) -}}
+    {%- endif -%}
+{%- endfor -%}
+{%- if add_generation_prompt -%}
+    {{- "<｜Assistant｜>" ~ ("<think>" if thinking_enabled else "</think>") -}}
+{%- endif -%}
