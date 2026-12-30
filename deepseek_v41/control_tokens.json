@@ -1,0 +1,28 @@
+{
+    "template_type": "deepseek_v41",
+    "begin_of_text": "<｜begin▁of▁sentence｜>",
+    "end_of_message": "<｜end▁of▁sentence｜>",
+    "end_of_sequence": "<｜end▁of▁sentence｜>",
+    "roles": {
+        "system": {
+            "role_name": "system",
+            "role_start_tag": "<｜System｜>",
+            "role_end_tag": ""
+        },
+        "agent": {
+            "role_name": "assistant",
+            "role_start_tag": "<｜Assistant｜>",
+            "role_end_tag": ""
+        },
+        "user": {
+            "role_name": "user",
+            "role_start_tag": "<｜User｜>",
+            "role_end_tag": ""
+        },
+        "tool": {
+            "role_name": "tool",
+            "role_start_tag": "<tool_result>",
+            "role_end_tag": "</tool_result>"
+        }
+    }
+}
